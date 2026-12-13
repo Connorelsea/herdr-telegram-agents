@@ -2,6 +2,24 @@
 
 > One Telegram forum topic per live Herdr agent: status in the icon and messages both ways.
 
+This is a hard fork of
+[permgps/herdr-telegram-agents](https://github.com/permgps/herdr-telegram-agents)
+and it keeps diverging; it does not track upstream releases. On top of
+upstream it adds:
+
+- one daemon that follows every Herdr session;
+- agents' transcript text, and the images they read, posted into their topics
+  while they work (transcripts of every Claude config folder are read);
+- voice notes transcribed locally and sent to the agent as typed text, long
+  ones included;
+- rich messages both ways: replies go out as Telegram rich messages, and text
+  pasted from one reaches the agent as Markdown;
+- images posted by path, and `herdr-tg send` for an agent to show one;
+- `/new` with tap-to-pick workspace buttons;
+- `herdr-tg setup`, an agent-led setup that needs no popup.
+
+`git log upstream/main..main` lists every change.
+
 A [Herdr](https://herdr.dev) plugin for watching and controlling coding agents
 from a Telegram forum group. Each live agent gets a topic. Questions and
 completion posts arrive there; replies and command buttons go back to the
@@ -11,31 +29,107 @@ an answer.
 <img src="docs/images/herdr-agents.png" alt="Herdr Agents panel" width="900">
 <img src="docs/images/telegram-topics.png" alt="Matching Telegram topics" width="900">
 
-## Install
+## Install from source
 
-You need Herdr 0.7.5 or newer, a bot token from [@BotFather](https://t.me/BotFather),
-and a Telegram supergroup with Topics enabled. The install step needs `sh` and
-`curl` on macOS or Linux, or PowerShell 5.1+ on Windows.
+This fork publishes no releases, so build it yourself. You need Herdr 0.7.5 or
+newer, Go (the version in `go.mod`), a bot token from
+[@BotFather](https://t.me/BotFather), and a Telegram supergroup with Topics
+enabled.
 
 ```bash
-herdr plugin install permgps/herdr-telegram-agents
+git clone https://github.com/Connorelsea/herdr-telegram-agents
+cd herdr-telegram-agents
+make build                                   # writes bin/herdr-tg
+herdr plugin link "$PWD"                     # Herdr runs the checkout in place
+ln -sf "$PWD/bin/herdr-tg" ~/.local/bin/herdr-tg
 ```
 
-Herdr downloads a checksum-verified release binary. Published targets are
-macOS and Linux on amd64 and arm64, and Windows on amd64. The plugin needs no
-Go toolchain on the machine where it is installed.
+`herdr plugin install permgps/herdr-telegram-agents` installs upstream's
+released binary, not this fork. Rebuild with `make build` after a `git pull`,
+then restart the daemon with
+`herdr plugin action invoke permgps.telegram-agents.restart`.
+
+Put `herdr-tg` on `PATH` (the last line above, with `~/.local/bin` on `PATH`).
+An agent's pane needs it for `herdr-tg send`, and agent-led setup runs it from
+a plain shell.
+
+For voice notes, run `sh scripts/setup-voice.sh` once. It builds a Python
+environment and a `transcribe` program in the plugin's config folder. It needs
+Python 3.10 to 3.13 and the Parakeet model that the
+[Handy](https://handy.computer) app downloads, or a copy of it named by
+`PARAKEET_MODEL_DIR`.
 
 ## Setup
 
-1. Create a bot with @BotFather and a supergroup with Topics enabled.
-2. In a Herdr pane, run `herdr plugin action invoke permgps.telegram-agents.setup`.
-3. Enter the token in the popup (input is hidden), open its bot link, press **Start**, and add
-   the bot to the group with **Manage topics**, **Delete messages**, and
-   **Pin messages**. The account that selects the group becomes an operator.
-4. Confirm the group in the popup. The daemon starts and later starts with
-   Herdr automatically.
-5. Mute the group if frequent topic icon notices are distracting. Agent
-   questions can still ring in the bot's private chat.
+Either way you need a bot from @BotFather and a supergroup with Topics enabled.
+A bot cannot add itself to a group, so the person always does three things in
+Telegram: opens the bot's link, presses **Start**, and taps **Choose group**.
+Telegram then adds the bot to that group with the **Manage topics** and
+**Delete messages** rights, and the account that chose becomes the operator.
+Without **Pin messages** the dashboard in General is an ordinary message, so
+grant that too.
+
+### In Herdr
+
+In a Herdr pane, run `herdr plugin action invoke permgps.telegram-agents.setup`.
+Enter the token in the popup (input is hidden), open its bot link, press
+**Start**, tap **Choose group**, and confirm the group in the popup. The daemon
+starts and later starts with Herdr automatically.
+
+### Agent-led
+
+`herdr-tg setup` is the same wizard, answered by flags instead of a prompt, so
+an agent or a person in a plain shell can run it, inside Herdr or not. Outside
+Herdr it uses Herdr's own folders for this plugin,
+`~/.config/herdr/plugins/config/permgps.telegram-agents` and
+`~/.local/state/herdr/plugins/permgps.telegram-agents`.
+
+```bash
+read -rs TELEGRAM_BOT_TOKEN && export TELEGRAM_BOT_TOKEN   # or: herdr-tg setup --token-stdin
+herdr-tg setup
+```
+
+The token is never an argument, because arguments show in `ps` and shell
+history: it comes from `TELEGRAM_BOT_TOKEN`, or from standard input with
+`--token-stdin`. A token Telegram rejects ends setup at once.
+
+Order matters. Telegram reports the group choice only while setup is
+listening, so a bot added to the group before setup started is missed. Start
+`herdr-tg setup` first, run it in the background if you need to keep talking,
+and read its output as it arrives. It prints `Token accepted`, then the bot's
+link (`https://t.me/<bot>?start=setup`), then `Waiting...`. Give the person
+the link; they open it, press **Start** and tap **Choose group**. Each group
+Telegram reports prints as a `Seen:` line.
+
+- One group seen: it is saved without asking.
+- Several seen: setup ends with an error listing each chat id and title. Run it
+  again with `--chat <id>` for the right one. `--chat` also ignores any other
+  group.
+- No group within `--timeout` (default 10 minutes): setup ends with an error.
+- A configuration that exists is kept, and setup exits 0, unless you pass
+  `--reconfigure`.
+
+Setup then starts the daemon, or restarts it, and exits 0 only when the
+configuration is saved (or kept) and the daemon is running. Any other outcome
+prints one line saying why and exits 1. Nothing is opened in a browser: the
+person is usually on a phone.
+
+Reconfiguring the same bot while its daemon runs puts two pollers on one bot.
+Telegram answers the older one with a conflict, which makes the daemon stop
+(read from the code, not yet seen live); setup then starts it again. Run
+`--reconfigure` only when you mean to.
+
+After setup, mute the group if frequent topic icon notices are distracting.
+Agent questions can still ring in the bot's private chat.
+
+## More than one machine
+
+Use one bot and one forum group per machine. Never copy `config.json` or
+`mapping.json` between machines: two daemons would poll one bot, and Telegram
+allows only one poller, so each stops the other. Do not put two machines' bots
+in one group either. A bare `/new` in General is accepted by both bots and
+starts an agent on both machines; only `/new@<bot username>` reaches one. Each
+machine runs its own `herdr-tg setup` with its own token.
 
 ## Use
 
@@ -68,22 +162,16 @@ See [Commands](docs/commands.md) for every command and attachment rule, and
 
 ## Check for updates
 
-Open `/options` in General and press **Check for updates**. The first press
-checks published GitHub releases, including prereleases, and shows the newest
-higher version. If the installation is eligible, press **Update** separately
-to authorize installation. The panel shows progress and the final result.
-There are no scheduled checks or unattended installations.
-
-A managed GitHub installation is reinstalled at the exact release tag. A
-clean locally linked checkout on `main` fast-forwards to the release commit
-and runs the checksum-verified installer. An intentionally pinned managed
-installation, a dirty or detached local checkout, or a source from another
-repository shows a reason without an Update button. The previous version is
-restored when a replacement fails to start; inspect `update.json` and
-`daemon.log` if recovery itself fails.
-
-See [Update behavior and recovery](docs/behaviour.md#plugin-updates) for
-checks, state, and manual commands.
+**Check for updates** in `/options` looks at upstream's published releases
+(permgps/herdr-telegram-agents), not at this fork, and it never checks on a
+schedule. It can show an upstream version as newer than this fork's, but
+it offers no **Update** button for a checkout of this fork: the linked
+checkout's Git origin is not upstream's, so the panel says it has another
+Git origin and nothing is fetched or changed. Even if the origin were
+upstream's, an update needs the release to be a fast-forward of the checkout's
+`main`, which a diverged fork never is. Update by pulling and rebuilding as
+above. See [Update behavior](docs/behaviour.md#plugin-updates) for what the
+upstream flow does.
 
 ## Documentation
 
