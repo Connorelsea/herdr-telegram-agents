@@ -52,9 +52,16 @@ in a topic and what gets posted there is in [commands.md](commands.md).
   of agents that vanished while the daemon was down are closed on the next
   start unless a matching session is adopted first.
 - The daemon exits by itself when the Herdr socket is gone for 60 s, when the
-  bot token is rejected, when another process polls the same bot, or when the
-  bot is removed from the group. Losing **Manage topics** only pauses edits
-  until the right is granted again.
+  bot token is rejected, when another process keeps polling the same bot for
+  about 100 s (a single Telegram conflict, as after a network drop, is ridden
+  out), or when the bot is removed from the group. Losing **Manage topics**
+  only pauses edits until the right is granted again.
+- A daemon started while Telegram is unreachable (at login, before the
+  network is up) does not exit: it retries the token check and the icon
+  pack, 2 s doubling to a minute apart, and shows one Herdr notice at the
+  first failure and one when Telegram answers. The `status` action says
+  `telegram=waiting attempt=N` meanwhile and `stop` ends it. A rejected
+  token (401) still ends the start at once.
 - Every status change makes Telegram post a "changed the topic icon" notice
   into the topic. Clients learn the new icon from that notice, so the daemon
   leaves it for 20 s by default (`Keep icon notices for` in the Topics group
