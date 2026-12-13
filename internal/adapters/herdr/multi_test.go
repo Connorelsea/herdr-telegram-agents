@@ -245,6 +245,23 @@ func TestMultiGatewayStartFailsWithNoSession(t *testing.T) {
 	}
 }
 
+// Ping answers when one session does, without starting a stream, and fails
+// when none does.
+func TestMultiGatewayPingNeedsNoStart(t *testing.T) {
+	art := sessionServer(t, "Art")
+	m := NewMultiGateway((&finder{socks: map[string]string{"": filepath.Join(t.TempDir(), "herdr.sock"), "agentArt": art.Path()}}).find, testLogger(t), fastBackoff)
+	if _, err := m.Ping(ctxT(t)); err != nil {
+		t.Fatalf("Ping with one live session: %v", err)
+	}
+	if m.count() != 0 {
+		t.Fatal("Ping connected a session")
+	}
+	none := NewMultiGateway((&finder{socks: map[string]string{"": filepath.Join(t.TempDir(), "herdr.sock")}}).find, testLogger(t), fastBackoff)
+	if _, err := none.Ping(ctxT(t)); err == nil {
+		t.Fatal("Ping succeeded with no reachable session")
+	}
+}
+
 // waitReset waits for the StreamReset that announces a session change.
 func waitReset(t *testing.T, m *MultiGateway) {
 	t.Helper()

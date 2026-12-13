@@ -182,6 +182,27 @@ func (m *MultiGateway) Start(ctx context.Context) error {
 	return nil
 }
 
+// Ping asks every session socket for its version and returns the first
+// answer; it fails only when none answers, as Start does. It starts no
+// stream, so the daemon can check that Herdr is there before it has
+// anything to read the stream with.
+func (m *MultiGateway) Ping(ctx context.Context) (domain.HerdrInfo, error) {
+	var firstErr error
+	for name, path := range m.find() {
+		info, err := NewGateway(path, m.log.With(slog.String("herdr_session", sessionLabel(name))), m.backoff).Ping(ctx)
+		if err == nil {
+			return info, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr == nil {
+		firstErr = fmt.Errorf("%w: no herdr session found", domain.ErrDisconnected)
+	}
+	return domain.HerdrInfo{}, firstErr
+}
+
 // sync connects to sessions that appeared and drops named sessions whose
 // socket is gone; it reports whether the set changed. fail receives each
 // connection error when not nil.
