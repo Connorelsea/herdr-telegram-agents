@@ -134,6 +134,12 @@ func Env() (PluginEnv, error) {
 	return system.ReadEnv()
 }
 
+// EnvOrDefault is Env for commands that also run outside Herdr (agent-led
+// setup): unset directories fall back to Herdr's own folders for the plugin.
+func EnvOrDefault() (PluginEnv, error) {
+	return system.ReadEnvOrDefaultReal()
+}
+
 // SendImage asks the running daemon to post the image at path (absolute)
 // into the topic of the agent in the pane this command runs in, and
 // returns what it sent.
@@ -257,11 +263,14 @@ func RecoverUpdate(ctx context.Context, env PluginEnv, log *slog.Logger) (domain
 }
 
 // BuildSetup wires the wizard with the real Telegram probe.
-func BuildSetup(env PluginEnv, ui domain.SetupUI, log *slog.Logger) *Setup {
+// onlyChat, when not zero, limits the groups the wizard accepts to that chat.
+func BuildSetup(env PluginEnv, ui domain.SetupUI, log *slog.Logger, onlyChat int64) *Setup {
 	probe := func(token string) (domain.SetupProbe, error) {
 		return telegram.NewProbe(token, log)
 	}
-	return app.NewSetup(state.NewConfigStore(env.ConfigDir, log), probe, ui, realClock{}, log)
+	s := app.NewSetup(state.NewConfigStore(env.ConfigDir, log), probe, ui, realClock{}, log)
+	s.OnlyChat = onlyChat
+	return s
 }
 
 // BuildDaemon connects to Herdr and Telegram and wires the sync loop. The

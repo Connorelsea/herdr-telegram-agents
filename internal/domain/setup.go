@@ -18,6 +18,11 @@ type GroupCandidate struct {
 	FromUsername string
 }
 
+// ReconfigurePrompt is the question asked when a config already exists. A
+// UI that answers by flag rather than by person tells it from the others
+// by this text.
+const ReconfigurePrompt = "Reconfigure with a new token and group? [y/N]"
+
 // SetupLink is the deep link the wizard shows: opening it and pressing
 // Start makes the bot offer the group picker.
 func SetupLink(botUsername string) string {

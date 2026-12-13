@@ -48,6 +48,23 @@ func ReadEnv() (PluginEnv, error) {
 // config or state directory is missing because every daemon and action
 // needs both; use SocketPath for commands that only talk to the socket.
 func ReadEnvFrom(lookup Lookup, home func() (string, error)) (PluginEnv, error) {
+	return readEnv(lookup, home, false)
+}
+
+// ReadEnvOrDefault is ReadEnvFrom for commands that also run outside
+// Herdr: an unset config or state directory falls back to the folders
+// Herdr itself uses for this plugin, ~/.config/herdr/plugins/config/<id>
+// and ~/.local/state/herdr/plugins/<id>. Inside Herdr the variables win.
+func ReadEnvOrDefault(lookup Lookup, home func() (string, error)) (PluginEnv, error) {
+	return readEnv(lookup, home, true)
+}
+
+// ReadEnvOrDefaultReal is ReadEnvOrDefault over the real environment.
+func ReadEnvOrDefaultReal() (PluginEnv, error) {
+	return ReadEnvOrDefault(os.LookupEnv, os.UserHomeDir)
+}
+
+func readEnv(lookup Lookup, home func() (string, error), fallback bool) (PluginEnv, error) {
 	get := func(key string) string {
 		v, _ := lookup(key)
 		return v
@@ -67,6 +84,18 @@ func ReadEnvFrom(lookup Lookup, home func() (string, error)) (PluginEnv, error) 
 	}
 	if env.BinPath == "" {
 		env.BinPath = "herdr"
+	}
+	if fallback && (env.ConfigDir == "" || env.StateDir == "") {
+		dir, err := home()
+		if err != nil {
+			return env, fmt.Errorf("HERDR_PLUGIN_CONFIG_DIR or HERDR_PLUGIN_STATE_DIR unset and home dir unknown: %w", err)
+		}
+		if env.ConfigDir == "" {
+			env.ConfigDir = filepath.Join(dir, ".config", "herdr", "plugins", "config", env.PluginID)
+		}
+		if env.StateDir == "" {
+			env.StateDir = filepath.Join(dir, ".local", "state", "herdr", "plugins", env.PluginID)
+		}
 	}
 	if env.ConfigDir == "" {
 		return env, fmt.Errorf("HERDR_PLUGIN_CONFIG_DIR is not set: run this command from Herdr")

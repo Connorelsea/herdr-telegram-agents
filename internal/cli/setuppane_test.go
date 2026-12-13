@@ -55,7 +55,7 @@ func (f *fakeSetup) Run(context.Context) (domain.Config, bool, error) {
 
 func useFakeSetup(t *testing.T, fs *fakeSetup, sup *fakeSupervisor, input string) {
 	t.Helper()
-	wire.buildSetup = func(_ compose.PluginEnv, ui domain.SetupUI, _ *slog.Logger) setupRunner {
+	wire.buildSetup = func(_ compose.PluginEnv, ui domain.SetupUI, _ *slog.Logger, _ int64) setupRunner {
 		fs.ui = ui
 		return fs
 	}

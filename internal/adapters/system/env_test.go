@@ -110,3 +110,25 @@ func TestReadSendTarget(t *testing.T) {
 		t.Fatalf("outside a pane err = %v", err)
 	}
 }
+
+func TestReadEnvOrDefaultFallsBackToHerdrsFolders(t *testing.T) {
+	home := func() (string, error) { return "/home/me", nil }
+	env, err := system.ReadEnvOrDefault(func(string) (string, bool) { return "", false }, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.ConfigDir != "/home/me/.config/herdr/plugins/config/permgps.telegram-agents" ||
+		env.StateDir != "/home/me/.local/state/herdr/plugins/permgps.telegram-agents" {
+		t.Fatalf("dirs = %q, %q", env.ConfigDir, env.StateDir)
+	}
+	// Inside Herdr the variables win; the strict reader still refuses.
+	set := func(k string) (string, bool) {
+		return map[string]string{"HERDR_PLUGIN_CONFIG_DIR": "/c", "HERDR_PLUGIN_STATE_DIR": "/s"}[k], k == "HERDR_PLUGIN_CONFIG_DIR" || k == "HERDR_PLUGIN_STATE_DIR"
+	}
+	if env, err = system.ReadEnvOrDefault(set, home); err != nil || env.ConfigDir != "/c" || env.StateDir != "/s" {
+		t.Fatalf("env = %+v, %v", env, err)
+	}
+	if _, err := system.ReadEnvFrom(func(string) (string, bool) { return "", false }, home); err == nil {
+		t.Fatal("ReadEnvFrom must stay strict")
+	}
+}

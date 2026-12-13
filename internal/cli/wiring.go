@@ -30,6 +30,7 @@ type doctor interface {
 // defaults are the real compose functions.
 type wiring struct {
 	env             func() (compose.PluginEnv, error)
+	setupEnv        func() (compose.PluginEnv, error)
 	loadConfig      func(ctx context.Context, env compose.PluginEnv, log *slog.Logger) (domain.Config, error)
 	fileLogger      func(env compose.PluginEnv, configLevel string) (*slog.Logger, io.Closer, error)
 	notify          func(ctx context.Context, env compose.PluginEnv, body string, log *slog.Logger) error
@@ -37,7 +38,7 @@ type wiring struct {
 	buildDaemon     func(ctx context.Context, env compose.PluginEnv, cfg domain.Config, log *slog.Logger, fatal context.CancelFunc) (*compose.Daemon, func(context.Context), func(), error)
 	buildSupervisor func(env compose.PluginEnv, log *slog.Logger) supervisor
 	startControl    func(ctx context.Context, env compose.PluginEnv, h compose.ControlHandlers, log *slog.Logger) (func(), error)
-	buildSetup      func(env compose.PluginEnv, ui domain.SetupUI, log *slog.Logger) setupRunner
+	buildSetup      func(env compose.PluginEnv, ui domain.SetupUI, log *slog.Logger, onlyChat int64) setupRunner
 	paneOpener      func(env compose.PluginEnv, log *slog.Logger) domain.PaneOpener
 	openURL         func(ctx context.Context, url string) error
 	teeLogger       func(loggers ...*slog.Logger) *slog.Logger
@@ -52,6 +53,7 @@ var wire = defaultWiring()
 func defaultWiring() wiring {
 	return wiring{
 		env:         compose.Env,
+		setupEnv:    compose.EnvOrDefault,
 		loadConfig:  compose.LoadConfig,
 		fileLogger:  compose.NewFileLogger,
 		notify:      compose.Notify,
@@ -61,8 +63,8 @@ func defaultWiring() wiring {
 			return compose.BuildSupervisor(env, log)
 		},
 		startControl: compose.StartControl,
-		buildSetup: func(env compose.PluginEnv, ui domain.SetupUI, log *slog.Logger) setupRunner {
-			return compose.BuildSetup(env, ui, log)
+		buildSetup: func(env compose.PluginEnv, ui domain.SetupUI, log *slog.Logger, onlyChat int64) setupRunner {
+			return compose.BuildSetup(env, ui, log, onlyChat)
 		},
 		paneOpener: compose.PaneOpener,
 		openURL:    compose.OpenURL,

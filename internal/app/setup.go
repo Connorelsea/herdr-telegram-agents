@@ -40,6 +40,9 @@ type Setup struct {
 
 	Wait        time.Duration
 	SiblingWait time.Duration
+	// OnlyChat, when not zero, limits the groups accepted to this chat id;
+	// others that Telegram reports are shown and ignored.
+	OnlyChat int64
 }
 
 // NewSetup wires the wizard.
@@ -58,7 +61,7 @@ func (s *Setup) Run(ctx context.Context) (domain.Config, bool, error) {
 	switch {
 	case err == nil:
 		s.ui.Print(fmt.Sprintf("Currently configured: group %q (chat %d), operator ids %v.", existing.ChatTitle, existing.ChatID, existing.OperatorIDs))
-		reconfigure, err := s.ui.Confirm("Reconfigure with a new token and group? [y/N]")
+		reconfigure, err := s.ui.Confirm(domain.ReconfigurePrompt)
 		if err != nil {
 			return domain.Config{}, false, err
 		}
@@ -163,6 +166,10 @@ func (s *Setup) pickCandidate(ctx context.Context, probe domain.SetupProbe) (dom
 			}
 			s.log.Debug("setup candidate", slog.Int64("chat_id", c.ChatID), slog.Int64("from_id", c.FromID))
 			s.ui.Print(fmt.Sprintf("Seen: %q (chat %d), chosen by %s.", c.Title, c.ChatID, describeUser(c)))
+			if s.OnlyChat != 0 && c.ChatID != s.OnlyChat {
+				s.ui.Print(fmt.Sprintf("Ignored: chat %d is not the requested chat %d.", c.ChatID, s.OnlyChat))
+				continue
+			}
 			found = append(found, c)
 			if siblings == nil {
 				siblings = s.clock.After(s.SiblingWait)

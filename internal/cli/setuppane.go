@@ -141,7 +141,7 @@ func runSetupPane(rc *runContext, _ []string) int {
 		log = wire.teeLogger(rc.log, flog).With(slog.String("component", "setup"))
 	}
 
-	cfg, saved, err := wire.buildSetup(env, ui, log).Run(ctx)
+	cfg, saved, err := wire.buildSetup(env, ui, log, 0).Run(ctx)
 	switch {
 	case errors.Is(err, ErrSetupCancelled):
 		ui.Print("Setup cancelled; nothing was changed.")
@@ -158,24 +158,29 @@ func runSetupPane(rc *runContext, _ []string) int {
 	sup := wire.buildSupervisor(env, rc.log)
 	actx, cancel := context.WithTimeout(ctx, actionTimeout)
 	defer cancel()
-	switch {
-	case sup.Status().Running:
-		pid, err := sup.Restart(actx)
-		if err != nil {
-			ui.Print("Configuration saved, but the daemon could not be restarted: " + err.Error())
-			ui.waitEnter()
-			return exitError
-		}
-		ui.Print(fmt.Sprintf("Daemon restarted (pid %d) for group %q.", pid, cfg.ChatTitle))
-	default:
-		pid, _, err := sup.Start(actx)
-		if err != nil {
-			ui.Print("Configuration saved, but the daemon could not be started: " + err.Error())
-			ui.waitEnter()
-			return exitError
-		}
-		ui.Print(fmt.Sprintf("Daemon started (pid %d) for group %q.", pid, cfg.ChatTitle))
-	}
+	msg, err := startOrRestartDaemon(actx, sup, cfg)
+	ui.Print(msg)
 	ui.waitEnter()
+	if err != nil {
+		return exitError
+	}
 	return exitOK
+}
+
+// startOrRestartDaemon makes the daemon run with the saved configuration:
+// restart it when it is running, else start it. It returns the line to show
+// the person, which on failure says the configuration was saved all the same.
+func startOrRestartDaemon(ctx context.Context, sup supervisor, cfg domain.Config) (string, error) {
+	if sup.Status().Running {
+		pid, err := sup.Restart(ctx)
+		if err != nil {
+			return "Configuration saved, but the daemon could not be restarted: " + err.Error(), err
+		}
+		return fmt.Sprintf("Daemon restarted (pid %d) for group %q.", pid, cfg.ChatTitle), nil
+	}
+	pid, _, err := sup.Start(ctx)
+	if err != nil {
+		return "Configuration saved, but the daemon could not be started: " + err.Error(), err
+	}
+	return fmt.Sprintf("Daemon started (pid %d) for group %q.", pid, cfg.ChatTitle), nil
 }

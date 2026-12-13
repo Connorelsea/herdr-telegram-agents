@@ -93,6 +93,7 @@ func testEnv(t *testing.T) (compose.PluginEnv, *notifyRecorder) {
 	saved := wire
 	t.Cleanup(func() { wire = saved })
 	wire.env = func() (compose.PluginEnv, error) { return env, nil }
+	wire.setupEnv = wire.env
 	wire.notify = rec.notify
 	return env, rec
 }
