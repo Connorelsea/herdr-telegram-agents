@@ -99,6 +99,11 @@ func (r *Reader) LastReply(ctx context.Context, agent domain.Agent) (domain.Repl
 	exactPath, info, exact := sessionTranscript(home, dir, agent.SessionID)
 	if exact {
 		path, modTime, candidates = exactPath, info.ModTime(), 1
+	} else if agent.SessionID != "" {
+		// Herdr named the pane's session: its transcript is that file and
+		// no other. Another pane of the same directory may have written
+		// last, and its reply would land in this topic.
+		return domain.Reply{}, fmt.Errorf("%w: no transcript for the pane's session yet", domain.ErrNoReply)
 	} else {
 		path, modTime, candidates, err = newestAcross(home, projectSlug(agent.Cwd))
 	}

@@ -305,6 +305,11 @@ func TestLastReply(t *testing.T) {
 			t.Errorf("%s: err = %v", reason, err)
 		}
 	}
+	// A pane whose session Herdr names never takes another pane's file,
+	// even when its own has not been written yet.
+	if _, err := r.LastReply(context.Background(), domain.Agent{Kind: "claude", Cwd: cwd, SessionID: "not-written-yet"}); !errors.Is(err, domain.ErrNoReply) || !strings.Contains(err.Error(), "no transcript for the pane's session") {
+		t.Errorf("named session without a file: err = %v", err)
+	}
 	broken := newReader(func() (string, error) { return "", errors.New("no home") }, time.Now, nil)
 	if _, err := broken.LastReply(context.Background(), agent); !errors.Is(err, domain.ErrNoReply) {
 		t.Errorf("home failure err = %v", err)

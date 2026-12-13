@@ -302,9 +302,12 @@ reply as the agent wrote it, before rendering and before the phone wraps
 them: a list of 25 short items folds, three long paragraphs do not. `Off`
 never folds. `Screen` posts are never folded, whatever the option says.
 
-Limits worth knowing: two Claude Code panes in the same directory cannot be
-told apart, so the reply of the one that wrote last wins (the stale check
-above catches the case where the other pane wrote before this turn began);
+Limits worth knowing: a pane whose session id Herdr reports reads that
+session's file and nothing else; when the file is not there yet (a session
+that has written nothing) the screen is posted. Two Claude Code panes in the
+same directory without a reported session id cannot be told apart, so the
+reply of the one that wrote last wins (the stale check above catches the case
+where the other pane wrote before this turn began);
 other agents (Codex, Pi) always get the screen; when no transcript or no
 text is found the daemon posts the screen and logs `reply source
 unavailable` with a safe category. Blocked posts are never affected: the dialog
