@@ -642,3 +642,27 @@ func TestInboundStrangerSeen(t *testing.T) {
 		t.Fatalf("event after SetAccess = %#v", got)
 	}
 }
+
+// TestInboundRichMessageIsAPrompt: text pasted from a rich post arrives as
+// rich_message blocks with no text field, and still reaches the agent as
+// Markdown.
+func TestInboundRichMessageIsAPrompt(t *testing.T) {
+	h := newHarness(t)
+	u := topicMessage(testChatID, testOperator, 42, "")
+	u.Message.ID = 900
+	u.Message.RichMessage = &models.RichMessage{Blocks: []models.RichBlock{
+		{Type: models.RichBlockTypeParagraph, RichBlockParagraph: &models.RichBlockParagraph{Text: models.RichText{Array: []models.RichText{
+			{PlainText: "Pick up the "},
+			{Type: models.RichTextTypeBold, RichTextBold: &models.RichTextBold{Text: models.RichText{PlainText: "plan"}}},
+		}}}},
+		{Type: models.RichBlockTypeList, RichBlockList: &models.RichBlockList{Items: []models.RichBlockListItem{
+			{Label: "1.", Blocks: []models.RichBlock{{Type: models.RichBlockTypeParagraph, RichBlockParagraph: &models.RichBlockParagraph{Text: models.RichText{PlainText: "First"}}}}},
+		}}},
+	}}
+	h.bot.ProcessUpdate(context.Background(), u)
+	got, ok := expectEvent(t, h.gw.Events()).(domain.TopicMessage)
+	want := domain.TopicMessage{ThreadID: 42, MessageID: 900, FromID: testOperator, Text: "Pick up the **plan**\n\n1. First"}
+	if !ok || got != want {
+		t.Fatalf("event = %#v, want %#v", got, want)
+	}
+}

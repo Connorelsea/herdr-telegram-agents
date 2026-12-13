@@ -14,6 +14,10 @@ The model directory defaults to the one the Handy app downloads on macOS; set
 PARAKEET_MODEL_DIR to use another copy of the same onnx-asr model layout
 (encoder-model.int8.onnx, decoder_joint-model.int8.onnx, nemo128.onnx,
 vocab.txt).
+
+The model fails on more than 400 seconds of audio at once (its encoder has 5000
+positions of 80 ms), so longer notes are cut at quiet moments and transcribed
+piece by piece.
 """
 
 import os
@@ -22,6 +26,28 @@ import sys
 DEFAULT_MODEL_DIR = os.path.expanduser(
     "~/Library/Application Support/com.pais.handy/models/parakeet-tdt-0.6b-v2-int8"
 )
+
+# The longest piece given to the model, and how far back from that point to look
+# for a pause to cut at. Well under the model's limit: its cost per second of
+# audio grows with the length of the piece.
+MAX_PIECE_S = 120
+CUT_SEARCH_S = 30
+# A cut goes in the middle of the quietest stretch of this length.
+PAUSE_S = 0.4
+
+
+def split_at_pauses(audio, rate, np):
+    """Yield consecutive pieces of audio, each at most MAX_PIECE_S long."""
+    longest, search, pause = int(MAX_PIECE_S * rate), int(CUT_SEARCH_S * rate), int(PAUSE_S * rate)
+    start = 0
+    while len(audio) - start > longest:
+        end = start + longest
+        energy = np.cumsum(np.square(audio[end - search : end], dtype=np.float64))
+        quietest = int(np.argmin(energy[pause:] - energy[:-pause]))
+        cut = end - search + quietest + pause // 2
+        yield audio[start:cut]
+        start = cut
+    yield audio[start:]
 
 
 def main() -> int:
@@ -57,8 +83,8 @@ def main() -> int:
     model = onnx_asr.load_model(
         "nemo-parakeet-tdt-0.6b-v2", model_dir, quantization="int8", providers=["CPUExecutionProvider"]
     )
-    text = model.recognize(audio, sample_rate=rate)
-    print(" ".join(text.split()))
+    texts = [model.recognize(piece, sample_rate=rate) for piece in split_at_pauses(audio, rate, np)]
+    print(" ".join(" ".join(texts).split()))
     return 0
 
 

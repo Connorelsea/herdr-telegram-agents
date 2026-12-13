@@ -752,8 +752,10 @@ program running `scripts/transcribe-parakeet.py`. That script runs NVIDIA
 Parakeet TDT 0.6B v2 (int8 ONNX) on the CPU, English only, from the model
 directory the Handy app downloads on macOS, or from `PARAKEET_MODEL_DIR`.
 It decodes Telegram's OGG/Opus without ffmpeg; a one-minute note takes about
-2 s on Apple silicon, model load included. Any other program that takes a
-path and prints text works too.
+2 s on Apple silicon, model load included. The model fails on more than 400
+seconds of audio at once, so the script cuts notes over two minutes at quiet
+moments and joins the pieces' text. Any other program that takes a path and
+prints text works too.
 
 ## Operators and observers
 

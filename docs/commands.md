@@ -155,7 +155,9 @@ download 20 MB at most), `⚠️ download failed: <reason>`. When one part of an
 album fails the others are still delivered, followed by `⚠️ 1 of 3 files
 failed: <reason>`. An agent that exits during the download gets nothing; the
 reply says where the file was kept. Stickers, animations, locations and
-contacts are ignored. Files older than `Delete files after` (7 days by
+contacts are not delivered; the bot replies `⚠️ not delivered: this kind of
+message is not supported`. A rich message (text pasted from a rich post)
+reaches the agent as Markdown. Files older than `Delete files after` (7 days by
 default) are deleted once a day; see [Inbox](behaviour.md#inbox).
 
 ## The General topic

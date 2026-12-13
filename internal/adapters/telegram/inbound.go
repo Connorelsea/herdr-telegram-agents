@@ -201,10 +201,17 @@ func (g *Gateway) onTopicUpdate(ctx context.Context, _ *bot.Bot, u *models.Updat
 	case m.Text != "":
 		g.log.Debug("telegram topic message", slog.Int("thread_id", thread), slog.Int("message_id", m.ID), slog.Int("len", len(m.Text)))
 		g.emit(ctx, "topic_message", thread, domain.TopicMessage{ThreadID: thread, MessageID: m.ID, FromID: m.From.ID, Text: m.Text})
+	case richMarkdown(m.RichMessage) != "":
+		// A rich message (text pasted from a rich post) has no text field:
+		// its blocks are the prompt.
+		text := richMarkdown(m.RichMessage)
+		g.log.Info("telegram rich topic message", slog.Int("thread_id", thread), slog.Int("message_id", m.ID),
+			slog.Int("blocks", len(m.RichMessage.Blocks)), slog.Int("len", len(text)))
+		g.emit(ctx, "topic_message", thread, domain.TopicMessage{ThreadID: thread, MessageID: m.ID, FromID: m.From.ID, Text: text})
 	default:
 		at := attachmentOf(m)
 		if at == nil {
-			g.drop("unsupported_message", m.Chat.ID, m.From.ID)
+			g.unsupported(ctx, m)
 			return
 		}
 		g.log.Debug("telegram attachment", slog.Int("thread_id", thread), slog.Int("message_id", m.ID), slog.String("kind", string(at.Kind)),
@@ -212,6 +219,28 @@ func (g *Gateway) onTopicUpdate(ctx context.Context, _ *bot.Bot, u *models.Updat
 		g.emit(ctx, "topic_attachment", thread, *at)
 	}
 }
+
+// unsupported drops an operator's message the bridge cannot deliver and
+// says so, in the log and under the message: a silent drop looks to the
+// operator like an agent that ignored them.
+func (g *Gateway) unsupported(ctx context.Context, m *models.Message) {
+	g.log.Warn("telegram update dropped", slog.String("reason", "unsupported_message"),
+		slog.Int64("chat_id", m.Chat.ID), slog.Int64("from_id", m.From.ID),
+		slog.Int("thread_id", m.MessageThreadID), slog.Int("message_id", m.ID), slog.Bool("rich", m.RichMessage != nil))
+	_, err := g.api.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID:              m.Chat.ID,
+		MessageThreadID:     m.MessageThreadID,
+		Text:                unsupportedReply,
+		ReplyParameters:     &models.ReplyParameters{MessageID: m.ID, AllowSendingWithoutReply: true},
+		DisableNotification: true,
+	})
+	if err != nil {
+		g.log.Debug("unsupported notice not delivered", slog.Int("message_id", m.ID), slog.Any("err", translate(err)))
+	}
+}
+
+// unsupportedReply is posted under a message the bridge cannot deliver.
+const unsupportedReply = "⚠️ not delivered: this kind of message is not supported (text, files, photos, voice, audio and video are)"
 
 // attachmentOf reads the file an operator attached to a topic message:
 // a document, the largest size of a photo, a voice note, an audio track or
