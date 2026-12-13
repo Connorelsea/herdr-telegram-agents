@@ -711,6 +711,11 @@ are left alone. The log records how many replacements
 of which kind were made (`secrets redacted kinds="openai=1"`), never the
 value. The daemon log and the Herdr side are not touched.
 
+Error replies in the group never quote local absolute paths: a known failure
+answers a fixed text (`⚠️ not a git repository`), anything else keeps its
+first line with each absolute path cut to `…/<file name>`. The doctor action
+keeps the full details.
+
 ## Topic cleanup
 
 Once a day, at daemon start and as soon as `Delete closed topics after`
