@@ -50,7 +50,7 @@ func (p *PidFile) Path() string { return p.path }
 func (p *PidFile) Acquire(pid int) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(p.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return fmt.Errorf("mkdir for pid file: %w", err)
 	}
 	for attempt := 0; attempt < 2; attempt++ {
@@ -80,7 +80,7 @@ func (p *PidFile) Acquire(pid int) error {
 }
 
 func (p *PidFile) create(pid int) error {
-	f, err := os.OpenFile(p.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(p.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
