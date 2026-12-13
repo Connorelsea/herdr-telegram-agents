@@ -1,6 +1,8 @@
 package telegram
 
 import (
+	"html"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,6 +37,7 @@ var (
 	mdStrike    = regexp.MustCompile(`(?s)~~(.+?)~~`)
 	mdStash     = regexp.MustCompile("\x00(\\d+)\x00")
 	mdLang      = regexp.MustCompile(`^[A-Za-z0-9_+#.-]+$`)
+	mdHost      = regexp.MustCompile(`^(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+$|^\[[0-9A-Fa-f:.]+\]$`)
 )
 
 // mdRuleLine replaces a horizontal rule; Telegram has no tag for one. It
@@ -153,11 +156,7 @@ func renderInline(text string) string {
 
 	text = mdLink.ReplaceAllStringFunc(text, func(m string) string {
 		sm := mdLink.FindStringSubmatch(m)
-		label := sm[1]
-		if label == "" {
-			label = sm[2]
-		}
-		return `<a href="` + attrEscaper.Replace(sm[2]) + `">` + label + "</a>"
+		return mdAnchor(m, sm[1], sm[2])
 	})
 	text = mdBoldItal.ReplaceAllString(text, "<b><i>$1</i></b>")
 	text = mdBold.ReplaceAllString(text, "<b>$1</b>")
@@ -172,6 +171,80 @@ func renderInline(text string) string {
 		}
 		return "<code>" + htmlEscaper.Replace(stash[n]) + "</code>"
 	})
+}
+
+// linkVerdict is what the link policy decides for one [label](href).
+type linkVerdict struct {
+	// ok is false for a link that must stay plain text.
+	ok bool
+	// label is the text to show for the link.
+	label string
+	// host is appended after the link, in parentheses, when non-empty.
+	host string
+}
+
+// vetLink applies the link policy to an unescaped label and href. Only http
+// and https links with a host are links; any other scheme (tg:, javascript:,
+// a relative path) is not. A label that is itself a URL must name the href's
+// host, otherwise the href is shown instead; any other label that does not
+// show the host gets the host appended, so the reader always sees where the
+// link goes.
+func vetLink(label, href string) linkVerdict {
+	u, err := url.Parse(href)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !mdHost.MatchString(hostOnly(u)) {
+		return linkVerdict{}
+	}
+	switch {
+	case label == "" || label == href:
+		return linkVerdict{ok: true, label: href}
+	case labelHost(label) != "":
+		if !strings.EqualFold(labelHost(label), u.Hostname()) {
+			label = href
+		}
+	case !strings.Contains(strings.ToLower(label), strings.ToLower(u.Hostname())):
+		return linkVerdict{ok: true, label: label, host: u.Hostname()}
+	}
+	return linkVerdict{ok: true, label: label}
+}
+
+// mdAnchor renders one [label](href) match, label and href already
+// HTML-escaped; a link the policy refuses stays the escaped source text.
+func mdAnchor(source, label, href string) string {
+	v := vetLink(html.UnescapeString(label), html.UnescapeString(href))
+	if !v.ok {
+		return source
+	}
+	shown := label
+	if v.label == html.UnescapeString(href) {
+		shown = href
+	}
+	a := `<a href="` + attrEscaper.Replace(href) + `">` + shown + "</a>"
+	if v.host != "" {
+		a += " (" + htmlEscaper.Replace(v.host) + ")"
+	}
+	return a
+}
+
+// hostOnly is the URL's host without the port, IPv6 brackets kept.
+func hostOnly(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return strings.TrimSuffix(u.Host, ":"+p)
+	}
+	return u.Host
+}
+
+// labelHost returns the host a link label claims to point at, or "" when
+// the label does not look like a URL.
+func labelHost(label string) string {
+	label = strings.TrimSpace(label)
+	if strings.HasPrefix(strings.ToLower(label), "www.") {
+		label = "https://" + label
+	}
+	u, err := url.Parse(label)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Hostname()
 }
 
 // splitMarkdown cuts Markdown into parts of at most max UTF-16 code units

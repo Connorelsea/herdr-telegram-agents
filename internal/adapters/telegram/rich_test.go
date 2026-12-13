@@ -8,7 +8,12 @@ func TestEscapeRich(t *testing.T) {
 	}{
 		{"prose", "echo $PATH and $HOME, List<T> & <div>", `echo \$PATH and \$HOME, List&lt;T> &amp; &lt;div>`},
 		{"spoiler and mark", "a ||b|| and ==c==", `a \|\|b\|\| and \=\=c\=\=`},
-		{"markdown kept", "## Head\n- **bold** *it* [x](https://t.me/a_b)\n> quote", "## Head\n- **bold** *it* [x](https://t.me/a_b)\n> quote"},
+		{"markdown kept", "## Head\n- **bold** *it* [t.me page](https://t.me/a_b)\n> quote", "## Head\n- **bold** *it* [t.me page](https://t.me/a_b)\n> quote"},
+		// Links follow the HTML path's policy: http(s) only, the reader sees the host.
+		{"link shows host", "[docs](https://x.y/a)", "[docs](https://x.y/a) (x.y)"},
+		{"link label spoofs host", "[https://github.com/login](https://evil.example/x)", "[https://evil.example/x](https://evil.example/x)"},
+		{"link scheme refused", "[go](tg://resolve?domain=x) [js](javascript:alert(1))", `\[go]\(tg://resolve?domain=x) \[js]\(javascript:alert(1))`},
+		{"link in code kept", "`[a](tg://x)`", "`[a](tg://x)`"},
 		{"inline code", "run `a || b $X <T>` then $Y", "run `a || b $X <T>` then \\$Y"},
 		{"double ticks", "``a ` $b`` $c", "``a ` $b`` \\$c"},
 		{"unmatched tick", "a ` $b", "a ` \\$b"},

@@ -61,19 +61,37 @@ func escapeRich(md string) string {
 		if inTable {
 			escaper = richCellEscaper
 		}
-		lines[i] = escapeOutsideCode(line, escaper)
+		lines[i] = escapeOutsideCode(line, func(seg string) string { return escaper.Replace(richLinks(seg)) })
 	}
 	return strings.Join(lines, "\n")
 }
 
+// richLinks applies the link policy of renderMarkdown (vetLink) to the
+// [label](href) links of one prose segment, since Telegram would otherwise
+// show any label over any href and follow any scheme. A refused link has its
+// brackets escaped so it shows as the text it was written as.
+func richLinks(seg string) string {
+	return mdLink.ReplaceAllStringFunc(seg, func(m string) string {
+		sm := mdLink.FindStringSubmatch(m)
+		v := vetLink(sm[1], sm[2])
+		switch {
+		case !v.ok:
+			return `\[` + sm[1] + `]\(` + sm[2] + `)`
+		case v.host != "":
+			return "[" + v.label + "](" + sm[2] + ") (" + v.host + ")"
+		}
+		return "[" + v.label + "](" + sm[2] + ")"
+	})
+}
+
 // escapeOutsideCode applies r to the parts of line outside `code` spans.
 // An unmatched backtick escapes the rest of the line like prose.
-func escapeOutsideCode(line string, r *strings.Replacer) string {
+func escapeOutsideCode(line string, r func(string) string) string {
 	var b strings.Builder
 	for {
 		start := strings.IndexByte(line, '`')
 		if start < 0 {
-			b.WriteString(r.Replace(line))
+			b.WriteString(r(line))
 			return b.String()
 		}
 		run := start
@@ -83,10 +101,10 @@ func escapeOutsideCode(line string, r *strings.Replacer) string {
 		ticks := line[start:run]
 		end := strings.Index(line[run:], ticks)
 		if end < 0 {
-			b.WriteString(r.Replace(line))
+			b.WriteString(r(line))
 			return b.String()
 		}
-		b.WriteString(r.Replace(line[:start]))
+		b.WriteString(r(line[:start]))
 		b.WriteString(line[start : run+end+len(ticks)])
 		line = line[run+end+len(ticks):]
 	}
