@@ -416,6 +416,14 @@ func (m *MultiGateway) SendKeys(ctx context.Context, target string, keys []strin
 	return g.SendKeys(ctx, raw, keys)
 }
 
+func (m *MultiGateway) SendText(ctx context.Context, paneID, text string) error {
+	g, raw, err := m.route(paneID)
+	if err != nil {
+		return err
+	}
+	return g.SendText(ctx, raw, text)
+}
+
 func (m *MultiGateway) Rename(ctx context.Context, target string, name *string) error {
 	g, raw, err := m.route(target)
 	if err != nil {

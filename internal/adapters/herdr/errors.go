@@ -10,6 +10,12 @@ const codeNotFound = "not_found"
 // an agent is working.
 const codeNotIdle = "agent_not_idle"
 
+// codeBlocked is Herdr's refusal of agent.prompt for an agent waiting at a
+// dialog (0.9.3: "If the agent is already blocked, submission is rejected
+// with agent_blocked before any input is sent"); the gateway maps it to
+// domain.ErrAgentBlocked.
+const codeBlocked = "agent_blocked"
+
 // codePaneBusy is returned by agent.start while the target pane is not at
 // an interactive shell prompt, which a just-created pane is not until its
 // shell has started.

@@ -159,6 +159,19 @@ at DEBUG without screen text; a final failed read produces one WARN.
   newer question is posted for it, or after 10 minutes (`✏️ expired`). No
   screen is read after the press: the text box the agent shows is not a
   question.
+- Herdr 0.9.3 and later refuse `agent.prompt` for an agent waiting at a
+  dialog (`agent_blocked`), before any input reaches the pane. Only the
+  text after ✏️ is then typed into the dialog's text box through
+  `pane.send_text` and submitted with `enter`: the press chose the
+  free-text entry, so a box is open. That input has no bracketed paste, so
+  line breaks are joined with spaces: a break would submit half the
+  answer. Plain text and attachment paths are never typed into a dialog: a
+  select menu ignores most of the text, a digit picks an option, and the
+  final `enter` confirms the highlighted one, usually the approval. They
+  answer `⚠️ agent is waiting at a dialog: answer it with the buttons, ✏️
+  for your own text, or /keys; the message was not sent`. A forwarded
+  Claude Code command is refused while the agent is blocked, as before.
+  Herdr 0.7.5 never refuses, so nothing changes there.
 - A multi-select dialog (every option starts with a checkbox: `[ ]`,
   `[x]`, the `[✔]` Claude Code draws once an option is toggled, or `☐` /
   `☑`) keeps its buttons as toggles: a press sends the digit, answers

@@ -1825,3 +1825,103 @@ func TestInboundObserversWithoutStore(t *testing.T) {
 		t.Fatal("observer added without a store")
 	}
 }
+
+// Herdr 0.9.3 refuses agent.prompt for a blocked agent (agent_blocked,
+// issue #37): the typed answer after ✏️ goes in through pane.send_text
+// plus enter and reads like any delivered prompt.
+func TestInboundTypedTextIntoBlockedDialog(t *testing.T) {
+	f := newBridgeFixture(t)
+	f.reactionsOn(t)
+	blockedWithDialog(t, f, dialogScreen)
+	if err := f.out.Press(f.ctx, press(101, 1000, "t:4")); err != nil {
+		t.Fatal(err)
+	}
+	f.tg.Reset()
+	f.herdr.FailNext("prompt", fmt.Errorf("herdr agent.prompt: %w", domain.ErrAgentBlocked))
+	if err := f.in.HandleTopic(f.ctx, topicMsg(101, 7, "use the staging db")); err != nil {
+		t.Fatal(err)
+	}
+	if texts := f.herdr.Texts(); !reflect.DeepEqual(texts, []testkit.TextCall{{Target: "p1", Text: "use the staging db"}}) {
+		t.Fatalf("Texts = %+v", texts)
+	}
+	keys := f.herdr.Keys()
+	if len(keys) != 2 || keys[0].Keys[0] != "4" || !reflect.DeepEqual(keys[1], testkit.KeysCall{Target: "p1", Keys: []string{domain.KeyEnter}}) {
+		t.Fatalf("Keys = %+v", keys)
+	}
+	assertCallsEqual(t, f.tg, "buttons:1000:✅ ✏️ · use the staging db", "react:101:7:👀")
+}
+
+// Plain text is never typed into a dialog: at a permission prompt the
+// final enter would confirm the highlighted option. Herdr's refusal is
+// passed on to the operator and nothing reaches the pane.
+func TestInboundPromptToBlockedAgentIsNotTyped(t *testing.T) {
+	f := newBridgeFixture(t)
+	f.reactionsOn(t)
+	f.add(t, "p1", "t1", "reviewer", domain.StatusBlocked)
+	f.herdr.FailNext("prompt", domain.ErrAgentBlocked)
+
+	if err := f.in.HandleTopic(f.ctx, topicMsg(101, 5, "no, fix the test first")); err != nil {
+		t.Fatal(err)
+	}
+	if texts := f.herdr.Texts(); len(texts) != 0 {
+		t.Fatalf("plain text typed into a dialog: %+v", texts)
+	}
+	if keys := f.herdr.Keys(); len(keys) != 0 {
+		t.Fatalf("keys sent to a dialog: %+v", keys)
+	}
+	assertCallsEqual(t, f.tg, "send:101:⚠️ agent is waiting at a dialog: answer it with the buttons, ✏️ for your own text, or /keys; the message was not sent:reply=5")
+}
+
+func TestInboundPromptToIdleAgentNeverTypes(t *testing.T) {
+	f := newBridgeFixture(t)
+	f.add(t, "p1", "t1", "reviewer", domain.StatusIdle)
+	if err := f.in.HandleTopic(f.ctx, topicMsg(101, 5, "fix the tests")); err != nil {
+		t.Fatal(err)
+	}
+	if texts := f.herdr.Texts(); len(texts) != 0 {
+		t.Fatalf("Texts = %+v", texts)
+	}
+}
+
+func TestInboundTypedTextIntoDialogFailureIsReported(t *testing.T) {
+	f := newBridgeFixture(t)
+	blockedWithDialog(t, f, dialogScreen)
+	if err := f.out.Press(f.ctx, press(101, 1000, "t:4")); err != nil {
+		t.Fatal(err)
+	}
+	f.tg.Reset()
+	f.herdr.FailNext("prompt", domain.ErrAgentBlocked)
+	f.herdr.FailNext("text", domain.ErrAgentGone)
+
+	if err := f.in.HandleTopic(f.ctx, topicMsg(101, 5, "go on")); err != nil {
+		t.Fatal(err)
+	}
+	if keys := f.herdr.Keys(); len(keys) != 1 || keys[0].Keys[0] != "4" {
+		t.Fatalf("enter after a failed send_text: %+v", keys)
+	}
+	assertCallsEqual(t, f.tg, "send:101:⚠️ agent is gone:reply=5")
+}
+
+func TestInboundAttachmentToBlockedAgentIsNotTyped(t *testing.T) {
+	f := newBridgeFixture(t)
+	f.add(t, "p1", "t1", "reviewer", domain.StatusBlocked)
+	f.tg.SetFile("file1", []byte("jpegbytes"))
+	f.herdr.FailNext("prompt", domain.ErrAgentBlocked)
+	if err := f.in.HandleAttachment(f.ctx, attachment(101, 42, domain.AttachmentPhoto, "file1", "", "look", 9)); err != nil {
+		t.Fatal(err)
+	}
+	if texts := f.herdr.Texts(); len(texts) != 0 {
+		t.Fatalf("attachment typed into a dialog: %+v", texts)
+	}
+	// The refused prompt arms no delayed enter either.
+	if f.clock.Pending() != 0 {
+		t.Fatalf("delayed submit armed after a refused prompt: %d timers", f.clock.Pending())
+	}
+	f.clock.Advance(2 * inboxSubmitDelay)
+	if keys := f.herdr.Keys(); len(keys) != 0 {
+		t.Fatalf("Keys = %+v", keys)
+	}
+	if !strings.Contains(strings.Join(f.tg.Calls(), "\n"), "agent is waiting at a dialog") {
+		t.Fatalf("refusal not reported: %q", f.tg.Calls())
+	}
+}

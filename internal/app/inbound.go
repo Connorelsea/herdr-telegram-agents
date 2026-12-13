@@ -223,9 +223,11 @@ func (i *inbound) Pending() int { return len(i.pending) }
 func (i *inbound) typed(ctx context.Context, msg domain.TopicMessage, key domain.Key, w typingWait) error {
 	i.log.Info("typed text delivered", slog.String("key", key.String()), slog.Int("thread_id", msg.ThreadID),
 		slog.Int("message_id", msg.MessageID), slog.Int("dialog_message_id", w.messageID), slog.Int("len", len(msg.Text)))
-	if err := i.herdr.Prompt(ctx, key.PaneID, msg.Text); err != nil {
+	typed, err := deliverText(ctx, i.herdr, i.log, key.PaneID, msg.Text)
+	if err != nil {
 		return i.failed(ctx, msg, key, "prompt", err)
 	}
+	i.log.Debug("typed text submitted", slog.String("key", key.String()), slog.Bool("typed_into_dialog", typed))
 	if err := i.out.TypingDone(ctx, key, w, msg.Text); err != nil {
 		return err
 	}
@@ -1468,6 +1470,8 @@ func failureReason(err error) string {
 	switch {
 	case errors.Is(err, domain.ErrAgentGone):
 		return "agent is gone"
+	case errors.Is(err, domain.ErrAgentBlocked):
+		return "agent is waiting at a dialog: answer it with the buttons, ✏️ for your own text, or /keys; the message was not sent"
 	case errors.Is(err, domain.ErrDisconnected):
 		return "herdr is unreachable"
 	case errors.Is(err, domain.ErrNotRepository):
