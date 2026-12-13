@@ -341,7 +341,9 @@ func BuildDaemon(ctx context.Context, env PluginEnv, cfg domain.Config, log *slo
 
 	clock := realClock{}
 	registry := app.NewRegistry(hg, clock, log)
-	reconciler := app.NewReconciler(tg, hg, mappings, mapping, opts, clock, log)
+	// Topic names come from agent labels: they leave through the same
+	// redaction as posts.
+	reconciler := app.NewReconciler(app.NewRedactingGateway(tg, cfg.BotToken, opts.RedactEnabled, log), hg, mappings, mapping, opts, clock, log)
 	capture := app.NewCapture(hg, registry.Live, clock, log)
 	inbox := state.NewInbox(env.StateDir, log)
 	replies := transcript.NewReader(log)
