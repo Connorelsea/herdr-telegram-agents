@@ -151,7 +151,8 @@ func runSetup(rc *runContext, args []string) int {
 	ui := &flagUI{out: rc.stdout, reconfigure: *reconfigure, token: func() (string, error) {
 		return readSetupToken(rc.stdin, *tokenStdin)
 	}}
-	cfg, saved, err := wire.buildSetup(env, ui, log, *chat).Run(wctx)
+	sup := wire.buildSupervisor(env, rc.log)
+	cfg, saved, err := withHold(wire.buildSetup(env, ui, log, *chat), sup, ui, log).Run(wctx)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		fmt.Fprintf(rc.stderr, "herdr-tg setup: no group was chosen within %s; nothing was changed\n", *timeout)
@@ -164,7 +165,6 @@ func runSetup(rc *runContext, args []string) int {
 		return exitError
 	}
 
-	sup := wire.buildSupervisor(env, rc.log)
 	actx, acancel := context.WithTimeout(ctx, actionTimeout)
 	defer acancel()
 	if !saved && sup.Status().Running {

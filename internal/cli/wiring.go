@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 
@@ -87,4 +88,38 @@ func notify(ctx context.Context, env compose.PluginEnv, body string, log *slog.L
 	if err := wire.notify(ctx, env, body, log); err != nil {
 		log.Warn("herdr notification failed", slog.String("body", body), slog.String("err", err.Error()))
 	}
+}
+
+// withHold gives the wizard the means to stop the daemon while it polls the
+// bot the daemon is polling too (see app.Setup.HoldPoller). The daemon is
+// started again if the wizard ends without saving; after a save the callers
+// start it with the new configuration.
+func withHold(r setupRunner, sup supervisor, ui domain.SetupUI, log *slog.Logger) setupRunner {
+	s, ok := r.(*compose.Setup)
+	if !ok {
+		return r
+	}
+	s.HoldPoller = func(ctx context.Context) func() {
+		if !sup.Status().Running {
+			return func() {}
+		}
+		ui.Print("Stopping the daemon while setup listens for the group; it starts again afterwards.")
+		sctx, cancel := context.WithTimeout(ctx, actionTimeout)
+		defer cancel()
+		if err := sup.Stop(sctx); err != nil {
+			log.Warn("setup: could not stop the daemon", slog.String("err", err.Error()))
+			return func() {}
+		}
+		return func() {
+			rctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
+			defer cancel()
+			if pid, _, err := sup.Start(rctx); err != nil {
+				log.Warn("setup: could not start the daemon again", slog.String("err", err.Error()))
+				ui.Print("The daemon could not be started again: " + err.Error())
+			} else {
+				ui.Print(fmt.Sprintf("Daemon started again (pid %d), nothing was changed.", pid))
+			}
+		}
+	}
+	return s
 }

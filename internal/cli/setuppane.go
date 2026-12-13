@@ -141,7 +141,8 @@ func runSetupPane(rc *runContext, _ []string) int {
 		log = wire.teeLogger(rc.log, flog).With(slog.String("component", "setup"))
 	}
 
-	cfg, saved, err := wire.buildSetup(env, ui, log, 0).Run(ctx)
+	sup := wire.buildSupervisor(env, rc.log)
+	cfg, saved, err := withHold(wire.buildSetup(env, ui, log, 0), sup, ui, log).Run(ctx)
 	switch {
 	case errors.Is(err, ErrSetupCancelled):
 		ui.Print("Setup cancelled; nothing was changed.")
@@ -155,7 +156,6 @@ func runSetupPane(rc *runContext, _ []string) int {
 	}
 	rc.log.Debug("setup pane finished wizard", slog.Bool("saved", saved), slog.Int64("chat_id", cfg.ChatID))
 
-	sup := wire.buildSupervisor(env, rc.log)
 	actx, cancel := context.WithTimeout(ctx, actionTimeout)
 	defer cancel()
 	msg, err := startOrRestartDaemon(actx, sup, cfg)

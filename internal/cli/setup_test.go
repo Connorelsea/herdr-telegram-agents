@@ -145,3 +145,46 @@ func TestSetupRejectedTokenAndKeptConfig(t *testing.T) {
 		t.Fatalf("config replaced: %+v", got)
 	}
 }
+
+// Setup polls getUpdates for the group choice. A daemon polling the same bot
+// would take the poll from it (and be taken from in turn, since the daemon
+// rides out a short 409 streak), so the daemon is stopped while the wizard
+// listens, and started again when nothing was saved.
+func TestSetupStopsTheDaemonOnlyForTheSameBot(t *testing.T) {
+	old := domain.Config{Version: domain.ConfigVersion, BotToken: "123:secret", ChatID: -5, ChatTitle: "Old"}
+	cases := []struct {
+		name      string
+		saved     domain.Config
+		args      []string
+		groups    []domain.GroupCandidate
+		wantCalls []string // supervisor calls other than status
+	}{
+		{name: "same bot, saved: stopped, then started with the new configuration", saved: old, groups: []domain.GroupCandidate{groupA},
+			wantCalls: []string{"stop", "restart"}},
+		{name: "same bot, nothing saved: stopped, then started again", saved: old, args: []string{"--timeout", "200ms"},
+			wantCalls: []string{"stop", "start"}},
+		{name: "another bot: left running", saved: domain.Config{Version: domain.ConfigVersion, BotToken: "9:other", ChatID: -5}, groups: []domain.GroupCandidate{groupA},
+			wantCalls: []string{"restart"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			testEnv(t)
+			store := testkit.NewMemConfigStore()
+			if err := store.Save(context.Background(), tc.saved); err != nil {
+				t.Fatal(err)
+			}
+			sup := &fakeSupervisor{startPID: 93, status: compose.DaemonStatus{Running: true, PID: 90}}
+			useRealWizard(t, store, scriptProbe{groups: tc.groups}, sup)
+			runCLI(t, append([]string{"setup", "--reconfigure"}, tc.args...)...)
+			var got []string
+			for _, c := range sup.calls {
+				if c != "status" {
+					got = append(got, c)
+				}
+			}
+			if strings.Join(got, ",") != strings.Join(tc.wantCalls, ",") {
+				t.Fatalf("supervisor calls = %v, want %v", got, tc.wantCalls)
+			}
+		})
+	}
+}

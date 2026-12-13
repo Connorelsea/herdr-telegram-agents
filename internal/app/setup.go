@@ -43,6 +43,15 @@ type Setup struct {
 	// OnlyChat, when not zero, limits the groups accepted to this chat id;
 	// others that Telegram reports are shown and ignored.
 	OnlyChat int64
+	// HoldPoller, when set, is called once the token is accepted and it is
+	// the bot the saved configuration already runs, before the wizard polls
+	// getUpdates for the group choice. A daemon polling the same bot would
+	// otherwise take every poll from the wizard and be taken from in turn
+	// (the daemon rides out a short 409 streak), so the caller stops it
+	// here. The restore it returns is called when the wizard ends without
+	// saving; after a save the caller starts the daemon with the new
+	// configuration.
+	HoldPoller func(ctx context.Context) (restore func())
 }
 
 // NewSetup wires the wizard.
@@ -57,6 +66,7 @@ func NewSetup(store domain.ConfigStore, probe ProbeFactory, ui domain.SetupUI, c
 // one was saved (false when the user kept the existing configuration).
 func (s *Setup) Run(ctx context.Context) (domain.Config, bool, error) {
 	s.log.Info("setup started")
+	saved := false
 	existing, err := s.store.Load(ctx)
 	switch {
 	case err == nil:
@@ -82,6 +92,14 @@ func (s *Setup) Run(ctx context.Context) (domain.Config, bool, error) {
 	}
 	if c, ok := probe.(interface{ Close() error }); ok {
 		defer c.Close()
+	}
+	if s.HoldPoller != nil && existing.BotToken == token {
+		restore := s.HoldPoller(ctx)
+		defer func() {
+			if !saved {
+				restore()
+			}
+		}()
 	}
 	s.ui.Print(fmt.Sprintf("Token accepted: @%s.", identity.Username))
 	link := domain.SetupLink(identity.Username)
@@ -110,6 +128,7 @@ func (s *Setup) Run(ctx context.Context) (domain.Config, bool, error) {
 		return domain.Config{}, false, fmt.Errorf("save config: %w", err)
 	}
 	s.ui.Print(fmt.Sprintf("Saved: group %q (chat %d), operator %s.", cfg.ChatTitle, cfg.ChatID, describeUser(candidate)))
+	saved = true
 	s.log.Info("setup saved", slog.Int64("chat_id", cfg.ChatID), slog.Int64("operator_id", candidate.FromID))
 	return cfg, true, nil
 }

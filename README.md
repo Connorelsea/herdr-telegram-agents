@@ -114,10 +114,15 @@ configuration is saved (or kept) and the daemon is running. Any other outcome
 prints one line saying why and exits 1. Nothing is opened in a browser: the
 person is usually on a phone.
 
-Reconfiguring the same bot while its daemon runs puts two pollers on one bot.
-Telegram answers the older one with a conflict, which makes the daemon stop
-(read from the code, not yet seen live); setup then starts it again. Run
-`--reconfigure` only when you mean to.
+Two pollers on one bot take every poll from each other, so a running daemon
+would starve setup, which listens for the group choice. When `--reconfigure`
+names the bot the daemon already runs, setup stops the daemon once the token
+is accepted and starts it again afterwards: with the new configuration when
+one was saved, with the old one when setup ended without saving. Reconfiguring
+a different bot leaves the daemon running. The daemon itself rides out a short
+Telegram conflict (a 409 on `getUpdates`, which follows a network drop) and
+stops only when one persists for about 100 seconds, so a second instance
+started by hand on the same bot is still ended.
 
 After setup, mute the group if frequent topic icon notices are distracting.
 Agent questions can still ring in the bot's private chat.
